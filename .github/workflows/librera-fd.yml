@@ -54,6 +54,7 @@ jobs:
           NDK_DIR=$(ls -d "$ANDROID_HOME/ndk"/* 2>/dev/null | sort -V | tail -1)
           [ -x "$NDK_DIR/ndk-build" ] || { echo "::error::找不到 ndk-build: $NDK_DIR"; exit 1; }
           echo "NDK_DIR=$NDK_DIR"
+          mkdir -p "$HOME/.gradle"
           cat > "$HOME/.gradle/gradle.properties" <<EOF
           RELEASE_STORE_FILE=$HOME/keystore.pkcs12
           RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD
