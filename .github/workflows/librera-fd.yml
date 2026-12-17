@@ -61,7 +61,20 @@ jobs:
           RELEASE_KEY_ALIAS=$KEY_ALIAS
           RELEASE_KEY_PASSWORD=$KEY_PASSWORD
           librera_ndk_dir=$NDK_DIR
+          pro_appGdriveKey=
           EOF
+          # 官方构建流程假设开发者全局 gradle.properties 里有 Play 各 flavor 的
+          # AdMob/GDrive 属性（groovy 配置阶段会对所有 flavor 块求值，缺了就炸）。
+          # 只编 fdroid 用不到它们，统一给空值。
+          for f in librera pdf_classic ebooka pdf_v2 tts_reader epub_reader; do
+          cat >> "$HOME/.gradle/gradle.properties" <<EOF
+          ${f}_appGdriveKey=
+          ${f}_admobAppId=
+          ${f}_admobBannerId=
+          ${f}_admobFullId=
+          ${f}_admobRewardId=
+          EOF
+          done
           cat "$HOME/.gradle/gradle.properties"
 
       # 官方链接脚本：clone MuPDF 1.28.5 -> host 编译 -> ndk-build 4 个 ABI -> jniLibs 软链
