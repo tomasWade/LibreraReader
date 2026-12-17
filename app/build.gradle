@@ -7,8 +7,9 @@ def taskName = getGradle().getStartParameter().getTaskRequests().toString()
 
 
 ext {
-    FDroidCodeNumber = 7907
-    FDroidVersionNumber = "10.3.0"
+    // 自用 CI 通过 -P 注入版本号（每次构建递增，Obtainium 才能识别更新）
+    FDroidCodeNumber = (project.findProperty("fdroidCode") ?: "7907").toInteger()
+    FDroidVersionNumber = (project.findProperty("fdroidVersion") ?: "10.3.0").toString()
 }
 
 

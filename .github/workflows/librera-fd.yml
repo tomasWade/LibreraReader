@@ -69,7 +69,8 @@ jobs:
       - name: Build MuPDF native libraries
         run: ./Builder/link_to_mupdf_1.28.5.sh
 
-      # 用 tag/运行号改 fdroid flavor 的版本号，让 Obtainium 能识别更新
+      # 版本号经 -P 注入（app/build.gradle 支持 fdroidVersion/fdroidCode 属性），
+      # Obtainium 需要 versionName/versionCode 递增才能识别更新
       - name: Version from tag
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -77,13 +78,11 @@ jobs:
           else
             VERSION="10.3.0-nightly.${GITHUB_RUN_NUMBER}"
           fi
-          CODE=$(( 7907 + GITHUB_RUN_NUMBER ))
-          sed -i "s/FDroidCodeNumber = .*/FDroidCodeNumber = $CODE/" app/build.gradle
-          sed -i "s/FDroidVersionNumber = .*/FDroidVersionNumber = \"$VERSION\"/" app/build.gradle
-          echo "versionName=$VERSION versionCode=$CODE"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "CODE=$(( 7907 + GITHUB_RUN_NUMBER ))" >> "$GITHUB_ENV"
 
       - name: Build FDroid flavor (release)
-        run: ./gradlew assembleFdroidRelease -Pmupdf=1.28.5 --stacktrace --no-daemon
+        run: ./gradlew assembleFdroidRelease -Pmupdf=1.28.5 -PfdroidVersion=$VERSION -PfdroidCode=$CODE --stacktrace --no-daemon
 
       - name: Verify APK (package / signature)
         run: |
