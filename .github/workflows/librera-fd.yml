@@ -10,6 +10,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    # 发 Release 需要 GITHUB_TOKEN 有 contents 写权限（默认只读）
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
