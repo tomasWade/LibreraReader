@@ -1,0 +1,108 @@
+name: Build Librera FD (no ads)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ubuntu-latest 预装了大量用不到的东西，清出磁盘给 MuPDF/Gradle
+      # （保留 sdk/ndk/build-tools，构建要用）
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/lib/android/sdk/emulator \
+            /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/cmdline-tools \
+            /usr/local/lib/android/sdk/sources || true
+          df -h /
+
+      - name: Set up JDK 24
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+
+      # README 要求的 MuPDF host 编译依赖
+      - name: Install MuPDF host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-common-dev libxcursor-dev libxrandr-dev \
+            libxinerama-dev libglu1-mesa-dev libxi-dev pkg-config libgl-dev
+
+      - name: Prepare signing and NDK config
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Secrets 未配置。需要 4 项：ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$HOME/keystore.pkcs12"
+          chmod 600 "$HOME/keystore.pkcs12"
+          NDK_DIR=$(ls -d "$ANDROID_HOME/ndk"/* 2>/dev/null | sort -V | tail -1)
+          [ -x "$NDK_DIR/ndk-build" ] || { echo "::error::找不到 ndk-build: $NDK_DIR"; exit 1; }
+          echo "NDK_DIR=$NDK_DIR"
+          cat > "$HOME/.gradle/gradle.properties" <<EOF
+          RELEASE_STORE_FILE=$HOME/keystore.pkcs12
+          RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD
+          RELEASE_KEY_ALIAS=$KEY_ALIAS
+          RELEASE_KEY_PASSWORD=$KEY_PASSWORD
+          librera_ndk_dir=$NDK_DIR
+          EOF
+          cat "$HOME/.gradle/gradle.properties"
+
+      # 官方链接脚本：clone MuPDF 1.28.5 -> host 编译 -> ndk-build 4 个 ABI -> jniLibs 软链
+      # 已缓存时 git clone 会失败但脚本继续走增量，无害
+      - name: Build MuPDF native libraries
+        run: ./Builder/link_to_mupdf_1.28.5.sh
+
+      # 用 tag/运行号改 fdroid flavor 的版本号，让 Obtainium 能识别更新
+      - name: Version from tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="10.3.0-nightly.${GITHUB_RUN_NUMBER}"
+          fi
+          CODE=$(( 7907 + GITHUB_RUN_NUMBER ))
+          sed -i "s/FDroidCodeNumber = .*/FDroidCodeNumber = $CODE/" app/build.gradle
+          sed -i "s/FDroidVersionNumber = .*/FDroidVersionNumber = \"$VERSION\"/" app/build.gradle
+          echo "versionName=$VERSION versionCode=$CODE"
+
+      - name: Build FDroid flavor (release)
+        run: ./gradlew assembleFdroidRelease -Pmupdf=1.28.5 --stacktrace --no-daemon
+
+      - name: Verify APK (package / signature)
+        run: |
+          BT=$(ls -d /usr/local/lib/android/sdk/build-tools/* | sort -V | tail -1)
+          APK=$(ls app/build/outputs/apk/fdroid/release/*uni*.apk | head -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|application-label:|sdkVersion|targetSdkVersion" 
+          "$BT/apksigner" verify --print-certs "$APK" | head -5
+
+      - name: Upload artifacts (every run)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Librera-FD-r${{ github.run_number }}
+          path: app/build/outputs/apk/fdroid/release/*.apk
+          if-no-files-found: error
+
+      # 打 tag 才发 Release；Obtainium 盯 Releases 页即可
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app/build/outputs/apk/fdroid/release/*arm64*.apk
+            app/build/outputs/apk/fdroid/release/*uni*.apk

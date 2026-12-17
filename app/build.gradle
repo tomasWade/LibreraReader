@@ -1,6 +1,6 @@
 plugins {
     alias(libs.plugins.androidApplication)
-    alias(libs.plugins.googleServices)
+    // google-services 插件已移除：自用只编 fdroid flavor，无 Firebase/广告/GMS
 }
 
 def taskName = getGradle().getStartParameter().getTaskRequests().toString()
@@ -124,9 +124,10 @@ android {
         fdroid {
             minSdk = libs.versions.minSdk.get().toInteger()
             dimension = "version"
-            applicationId = "com.foobnix.pro.pdf.reader"
+            // 与官方版共存：包名 + 应用名都改掉
+            applicationId = "io.github.tomaswade.librera"
             manifestPlaceholders = [
-                    appName      : "Librera FD",
+                    appName      : "Librera 自用版",
                     appIcon      : "@mipmap/icon_pdf_pro",
                     appRoundIcon : "@mipmap/icon_pdf_pro",
                     appWebClientId: "",
